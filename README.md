@@ -254,7 +254,7 @@ cd backend && python -m pytest tests/ -q
 cd frontend && npm test
 ```
 
-727 backend tests, none of which needs the internet. CI also applies the migrations, rolls them back and checks that they match the models.
+729 backend tests, none of which needs the internet. CI also applies the migrations, rolls them back and checks that they match the models.
 
 ## Limitations
 

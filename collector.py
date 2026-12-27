@@ -11,8 +11,9 @@ looks once an hour which sources are due and reads only those. So a collection
 cut short by sleep, a restart or a lost connection goes on where it stopped,
 and an hour with nothing due costs a few seconds.
 
-What it does is written to backend/logs/collect.log. Once a day the database is
-copied to backend/backups first: the history in it cannot be collected again.
+What it does is written to backend/logs/collect.log. Once a day the database and
+the texts of the ads are copied to backend/backups first: their history cannot be
+collected again. That is the same disk, so copy the folder elsewhere now and then.
 """
 import argparse
 import ctypes
@@ -34,11 +35,18 @@ WINDOWS = os.name == "nt"
 SOURCES = ["--no-demo", "--live", "--no-gdelt", "--ats", "--workday", "--warn-states", "--europe", "--national", "--jobpostings"]
 MAX_LOG = 5_000_000
 KEEP_BACKUPS = 3
+KEEP_TEXT_BACKUPS = 2       # a large file that only grows
 
 
-def back_up(database, folder=BACKUPS, today=None):
+def texts_file():
+    """Where app/adtext.py keeps the texts, or None when it keeps none."""
+    chosen = os.getenv("AD_TEXTS", "ad_texts.db").strip()
+    return None if chosen.lower() in ("", "off", "0", "no") else BACKEND / chosen
+
+
+def back_up(database, folder=BACKUPS, today=None, keep=KEEP_BACKUPS):
     """One copy a day, the newest few are kept. Only for SQLite."""
-    copy = folder / f"jobmap-{today or date.today()}.db"
+    copy = folder / f"{database.stem}-{today or date.today()}.db"
     if not database.is_file() or copy.exists():
         return None
     folder.mkdir(parents=True, exist_ok=True)
@@ -47,7 +55,7 @@ def back_up(database, folder=BACKUPS, today=None):
     with closing(sqlite3.connect(database)) as source, closing(sqlite3.connect(unfinished)) as target:
         source.backup(target)
     unfinished.replace(copy)
-    for old in sorted(folder.glob("jobmap-*.db"))[:-KEEP_BACKUPS]:
+    for old in sorted(folder.glob(f"{database.stem}-????-??-??.db"))[:-keep]:
         old.unlink()
     return copy
 
@@ -74,11 +82,15 @@ def run(every, background):
     def call(*args):
         return subprocess.run([python, *args], cwd=BACKEND, env=env, stdout=out, stderr=out, creationflags=flags).returncode
 
-    try:
-        if "DATABASE_URL" not in env and (copy := back_up(BACKEND / "jobmap.db")):
-            say(f"database copied to {copy}")
-    except (OSError, sqlite3.Error) as error:       # a full disk: new data still matters more
-        say(f"the database was not copied: {error}")
+    files = [] if "DATABASE_URL" in env else [(BACKEND / "jobmap.db", KEEP_BACKUPS)]
+    if texts_file():
+        files.append((texts_file(), KEEP_TEXT_BACKUPS))
+    for file, keep in files:
+        try:
+            if copy := back_up(file, keep=keep):
+                say(f"{file.name} copied to {copy}")
+        except (OSError, sqlite3.Error) as error:       # a full disk: new data still matters more
+            say(f"{file.name} was not copied: {error}")
     if call("-m", "alembic", "upgrade", "head"):
         say("the database schema could not be updated, nothing collected")
         return 1

@@ -82,5 +82,25 @@ def test_one_copy_a_day_and_only_the_newest_are_kept(tmp_path):
     copy.close()
 
 
+def test_the_texts_are_copied_beside_the_database(tmp_path):
+    folder = tmp_path / "backups"
+    for name in ("jobmap.db", "ad_texts.db"):
+        sqlite3.connect(tmp_path / name).close()
+    for day in range(1, 5):
+        collector.back_up(tmp_path / "jobmap.db", folder, f"2026-12-0{day}")
+        collector.back_up(tmp_path / "ad_texts.db", folder, f"2026-12-0{day}", keep=2)
+    assert [p.name for p in sorted(folder.iterdir())] == [
+        "ad_texts-2026-12-03.db", "ad_texts-2026-12-04.db", "jobmap-2026-12-02.db", "jobmap-2026-12-03.db", "jobmap-2026-12-04.db"]
+
+
+def test_where_the_texts_are(monkeypatch, tmp_path):
+    monkeypatch.delenv("AD_TEXTS")
+    assert collector.texts_file() == collector.BACKEND / "ad_texts.db"
+    monkeypatch.setenv("AD_TEXTS", str(tmp_path / "t.db"))
+    assert collector.texts_file() == tmp_path / "t.db"
+    monkeypatch.setenv("AD_TEXTS", "off")
+    assert collector.texts_file() is None
+
+
 def test_nothing_to_copy(tmp_path):
     assert collector.back_up(tmp_path / "none.db", tmp_path / "backups") is None and not list(tmp_path.iterdir())

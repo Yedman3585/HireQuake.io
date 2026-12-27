@@ -47,6 +47,14 @@ jobs:
         with: { node-version: "20", cache: npm, cache-dependency-path: frontend/package-lock.json }
       - run: pip install -r backend/requirements.txt
 
+      # github.com/me/map is served at me.github.io/map/, github.com/me/me.github.io at me.github.io/
+      - name: Work out the site's address
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}" name="${GITHUB_REPOSITORY#*/}"
+          if [ "${name,,}" = "$owner.github.io" ]; then base=/; else base="/$name/"; fi
+          echo "VITE_BASE=$base" >> "$GITHUB_ENV"
+          echo "SITE_URL=https://$owner.github.io${base%/}" >> "$GITHUB_ENV"
+
       - name: Restore the database
         run: |
           # Exit code 2 means "no such branch": the very first run. Any other
@@ -79,7 +87,6 @@ jobs:
       - name: Export for the site
         working-directory: backend
         run: |
-          export SITE_URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           python -m app.export_static --out ../frontend/public/data --pages ../frontend/public --require-fresh-hours 2
 
       - name: Build the site
@@ -88,7 +95,6 @@ jobs:
           VITE_STATIC_DATA: ./data
           VITE_TELEGRAM_BOT: ${{ vars.TELEGRAM_BOT_NAME }}
         run: |
-          export VITE_BASE="/${GITHUB_REPOSITORY#*/}/"
           npm ci
           npm run build
 
@@ -125,7 +131,6 @@ jobs:
           REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ]; then echo "no bot"; exit 0; fi
-          export SITE_URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           status=0
           (cd backend && python -m app.telegram_bot) || status=$?
           if [ -f backend/bot_state.enc ]; then
